@@ -71,7 +71,15 @@ class KnowledgeRepository:
         self._client = None
         self._rubric_col = None
         self._lecture_col = None
+        self._embedder = None
         self._in_memory_rules: Optional[List[Dict[str, Any]]] = None
+
+    def _encode_query(self, text: str) -> List[float]:
+        """Lazy-loads bge-small-en-v1.5 to match build_vector_database embeddings."""
+        if self._embedder is None:
+            from sentence_transformers import SentenceTransformer
+            self._embedder = SentenceTransformer("BAAI/bge-small-en-v1.5")
+        return self._embedder.encode(text, convert_to_tensor=False).tolist()
 
     def _ensure_chroma(self):
         """Lazy connection to ChromaDB collections."""
@@ -106,7 +114,7 @@ class KnowledgeRepository:
             try:
                 query = f"Topic: {topic}. Error: {error_text}"
                 results = self._rubric_col.query(
-                    query_texts=[query],
+                    query_embeddings=[self._encode_query(query)],
                     n_results=min(15, k * 3),
                 )
                 if results and results.get("ids") and results["ids"][0]:
@@ -144,7 +152,10 @@ class KnowledgeRepository:
 
         if self._lecture_col is not None:
             try:
-                results = self._lecture_col.query(query_texts=[topic], n_results=min(10, k * 3))
+                results = self._lecture_col.query(
+                    query_embeddings=[self._encode_query(topic)],
+                    n_results=min(10, k * 3),
+                )
                 if results and results.get("ids") and results["ids"][0]:
                     chunks = []
                     for idx in range(len(results["ids"][0])):
